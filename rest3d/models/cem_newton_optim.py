@@ -1,6 +1,5 @@
 import numpy as np
 
-"""Isaac Gym CEM optimizer for stable scene optimization."""
 import json
 import logging
 import math

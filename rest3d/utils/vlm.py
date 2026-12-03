@@ -92,7 +92,7 @@ def generate_vlm_response_gpt4o(messages, save_dir=None, save_name='test'):
 
 
 def generate_vlm_response_gemini(messages, save_dir=None, save_name="test",
-                                 model="gemini-3-flash-preview", max_retries=5):
+                                 model="gemini-3.5-flash", max_retries=5):
     """Generate response using Gemini via Google API (uses requests, no google-generativeai package needed)"""
     from google import genai
     import time

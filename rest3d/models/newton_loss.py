@@ -38,8 +38,8 @@ def stability_loss(
             )
 
             loss += (
-                args.pose_stab_weight * position_error
-                + args.rot_stab_weight * rotation_error
+                args.lambda_pose_stab * position_error
+                + args.lambda_rot_stab * rotation_error
             )
 
         elif initial["physics_type"] == "deformable_surface":
@@ -79,7 +79,7 @@ def velocity_loss(
                 intermediate["linear_velocity"]
             )
 
-            loss += args.vel_weight * speed
+            loss += args.lambda_vel * speed
 
         elif intermediate["physics_type"] == "deformable_surface":
 
@@ -124,8 +124,8 @@ def layout_loss(
             )
 
             loss += (
-                args.pose_layout_weight * position_error
-                + args.rot_layout_weight * rotation_error
+                args.lambda_pose_layout * position_error
+                + args.lambda_rot_layout * rotation_error
             )
 
         elif canonical["physics_type"] == "deformable_surface":
@@ -162,8 +162,8 @@ def penetration_loss(
     )
 
     loss = (
-        args.place_geo_pen_weight * initial_loss
-        + args.settled_geo_pen_weight * final_loss
+        args.lambda_place_geo_pen * initial_loss
+        + args.lambda_settled_geo_pen * final_loss
     )
 
     return float(loss)

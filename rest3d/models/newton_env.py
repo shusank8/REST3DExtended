@@ -35,6 +35,15 @@ class NewtonSceneEnv:
         self.fixed_names = sorted(layout.all_fixed_names)
         self.movable_names = sorted(layout.all_movable_names)
 
+        # Move the table from movable to fixed objects
+        table_name = "wooden_table_000"
+
+        if table_name in self.movable_names:
+            self.movable_names.remove(table_name)
+
+            if table_name not in self.fixed_names:
+                self.fixed_names.append(table_name)
+
         self.object_names = (
             self.fixed_names + self.movable_names
         )
@@ -120,7 +129,7 @@ class NewtonSceneEnv:
             self.model = self.builder.finalize()
 
             # Soft contact parameters
-            self.model.soft_contact_ke = 1e2
+            self.model.soft_contact_ke = 1e4
             self.model.soft_contact_kd = 1e2
             self.model.soft_contact_mu = 0.5
 
@@ -136,7 +145,9 @@ class NewtonSceneEnv:
                 ),
                 particle_self_contact_gap=(
                     self.args.cloth_self_contact_gap
-                )
+                ),
+                rigid_body_contact_buffer_size=1024,
+                rigid_body_particle_contact_buffer_size=8192
             )
 
             # Simulation states
@@ -147,7 +158,9 @@ class NewtonSceneEnv:
 
             # Collision pipeline
             self.collision_pipeline = newton.CollisionPipeline(
-                self.model
+                self.model,
+                rigid_contact_max=4096,
+                soft_contact_max=4096
             )
 
             self.contacts = self.collision_pipeline.contacts()
@@ -162,9 +175,11 @@ class NewtonSceneEnv:
 
         vertices, faces = self.load_object_mesh(name)
 
+
+
         properties = self.get_physical_properties(name)
 
-        is_fixed = name in self.fixed_names
+        is_fixed = name in self.fixed_names or name == "wooden_table_000"
 
         # Calculate object center
         center = vertices.mean(axis=0)
@@ -183,9 +198,19 @@ class NewtonSceneEnv:
         if friction is None:
             friction = 0.5
 
+        collision_vertices, collision_faces = self.create_rigid_proxy(
+            local_vertices,
+            faces
+        )
+
+        print(
+            f"[Rigid Proxy] {name}: "
+            f"{len(faces)} -> {len(collision_faces)} triangles"
+        )
+
         mesh = newton.Mesh(
-            vertices=local_vertices,
-            indices=faces.flatten()
+            vertices=collision_vertices,
+            indices=collision_faces.flatten()
         )
 
         cfg = newton.ModelBuilder.ShapeConfig(
@@ -243,6 +268,36 @@ class NewtonSceneEnv:
 
         vertices, faces = self.load_object_mesh(name)
 
+        # Generate clean procedural cloth
+        vertices, faces = self.create_cloth_proxy(
+            vertices,
+            nx=33,
+            nz=33
+        )
+
+                # Load supporting table geometry
+        parent_name = self.layout.parent_of.get(name)
+
+        if parent_name == "wooden_table_000":
+            table_vertices, _ = self.load_object_mesh(
+                parent_name
+            )
+
+        # Find tabletop height (Y-up)
+            table_top_y = table_vertices[:, 1].max()
+
+            # Initialize cloth 2 cm above tabletop
+            vertices[:, 1] = table_top_y + 0.02
+
+            print(f"[Cloth] Table height: {table_top_y:.4f}")
+        print(f"[Cloth] Initial height: {vertices[0, 1]:.4f}")
+
+        print(
+            f"[Clean Cloth] {name}: "
+            f"{len(vertices)} vertices, "
+            f"{len(faces)} triangles"
+        )
+
         properties = self.get_physical_properties(name)
 
         def get_param(key, default):
@@ -260,7 +315,6 @@ class NewtonSceneEnv:
 
         friction = get_param("friction", 0.5)
 
-        # Record starting particle index
         particle_start = len(self.builder.particle_q)
 
         self.builder.add_cloth_mesh(
@@ -300,7 +354,6 @@ class NewtonSceneEnv:
             "friction": friction,
             "fixed": name in self.fixed_names
         }
-
     def simulate(self, num_frames=None):
 
         if num_frames is None:
@@ -338,8 +391,17 @@ class NewtonSceneEnv:
         # Rigid body states
         if self.rigid_objects:
 
-            body_q = self.state_0.body_q.numpy()
-            body_qd = self.state_0.body_qd.numpy()
+            body_q = (
+                self.state_0.body_q.numpy()
+                if self.state_0.body_q is not None
+                else None
+            )
+
+            body_qd = (
+                self.state_0.body_qd.numpy()
+                if self.state_0.body_qd is not None
+                else None
+            )
 
             for name, info in self.rigid_objects.items():
 
@@ -414,7 +476,9 @@ class NewtonSceneEnv:
                 ),
                 particle_self_contact_gap=(
                     self.args.cloth_self_contact_gap
-                )
+                ),
+                rigid_body_contact_buffer_size=1024,
+                rigid_body_particle_contact_buffer_size=8192
             )
     def apply_candidate(self, action, object_names):
 
@@ -424,8 +488,19 @@ class NewtonSceneEnv:
 
         with wp.ScopedDevice(self.device):
 
-            body_q = self.state_0.body_q.numpy().copy()
-            particle_q = self.state_0.particle_q.numpy().copy()
+            # here
+
+            body_q = (
+                self.state_0.body_q.numpy().copy()
+                if self.state_0.body_q is not None
+                else None
+            )
+
+            particle_q = (
+                self.state_0.particle_q.numpy().copy()
+                if self.state_0.particle_q is not None
+                else None
+            )
 
             for i, name in enumerate(object_names):
 
@@ -474,11 +549,16 @@ class NewtonSceneEnv:
 
                     particle_q[start:end] = transformed_vertices
 
-            self.state_0.body_q.assign(body_q)
-            self.state_1.body_q.assign(body_q)
+            # here
 
-            self.state_0.particle_q.assign(particle_q)
-            self.state_1.particle_q.assign(particle_q)
+            if body_q is not None:
+                self.state_0.body_q.assign(body_q)
+                self.state_1.body_q.assign(body_q)
+
+            if particle_q is not None:
+                self.state_0.particle_q.assign(particle_q)
+                self.state_1.particle_q.assign(particle_q)
+
 
     def evaluate_candidate(self, action, object_names):
 
@@ -585,7 +665,11 @@ class NewtonSceneEnv:
                 return 0.0
 
             particle_q = self.state_0.particle_q.numpy()
-            body_q = self.state_0.body_q.numpy()
+            body_q = (
+            self.state_0.body_q.numpy()
+            if self.state_0.body_q is not None
+            else None
+            )
 
             particle_radius = self.model.particle_radius.numpy()
             shape_body = self.model.shape_body.numpy()
@@ -659,3 +743,59 @@ class NewtonSceneEnv:
             "rigid": self.get_rigid_penetration(),
             "cloth": self.get_cloth_penetration()
         }
+
+    def create_cloth_proxy(self, vertices, nx=21, nz=21):
+
+        min_bound = vertices.min(axis=0)
+        max_bound = vertices.max(axis=0)
+
+        x_min, y_min, z_min = min_bound
+        x_max, y_max, z_max = max_bound
+
+        y_center = (y_min + y_max) / 2.0
+
+        x_coords = np.linspace(x_min, x_max, nx)
+        z_coords = np.linspace(z_min, z_max, nz)
+
+        proxy_vertices = []
+
+        for z in z_coords:
+            for x in x_coords:
+                proxy_vertices.append([x, y_center, z])
+
+        proxy_faces = []
+
+        for j in range(nz - 1):
+            for i in range(nx - 1):
+
+                v0 = j * nx + i
+                v1 = v0 + 1
+                v2 = v0 + nx
+                v3 = v2 + 1
+
+                proxy_faces.append([v0, v3, v1])
+                proxy_faces.append([v0, v2, v3])
+
+        return (
+            np.asarray(proxy_vertices, dtype=np.float32),
+            np.asarray(proxy_faces, dtype=np.int32)
+        )
+    
+    def create_rigid_proxy(self, vertices, faces, target_faces=1000):
+
+        mesh = trimesh.Trimesh(
+            vertices=vertices,
+            faces=faces,
+            process=False
+        )
+
+        if len(mesh.faces) > target_faces:
+
+            mesh = mesh.simplify_quadric_decimation(
+                face_count=target_faces
+            )
+
+        return (
+            np.asarray(mesh.vertices, dtype=np.float32),
+            np.asarray(mesh.faces, dtype=np.int32)
+        )

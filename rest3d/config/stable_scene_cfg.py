@@ -10,7 +10,7 @@ class StableSceneCfg:
     # ----------------------------------------------------------------
     vhacd_enabled: bool = True
     ground_scene: bool = True
-    total_settle_steps: int = 300
+    total_settle_steps: int = 120
     vel_settle_steps: int = 60
     linear_damping: float = 0.3
     angular_damping: float = 0.3
@@ -37,10 +37,10 @@ class StableSceneCfg:
     # CEM
     # ----------------------------------------------------------------
     act_dim: int = 6
-    cem_pop_size: int = 32
+    cem_pop_size: int = 16
     cem_episodes: int = 1
     cem_iters_subtree: int = 1
-    cem_iters_joint: int = 5
+    cem_iters_joint: int = 1
     cem_elite_frac: float = 0.125
     cem_final_best: bool = True
     keep_best: bool = True
@@ -102,8 +102,8 @@ class StableSceneCfg:
     # Newton physics
     newton_device: str = "cuda:0"
     newton_fps: int = 60
-    newton_substeps: int = 10
-    newton_iterations: int = 10
+    newton_substeps: int = 5
+    newton_iterations: int = 5
 
     # Cloth collision
     cloth_particle_radius: float = 0.005
